@@ -1,0 +1,41 @@
+{
+  "_comment": "Example channel map. Visit http://<server-ip>:8080/api/discover-lineup while connected to your Roku TV to see its actual Live TV channels and installed app IDs.",
+  "channels": [
+    {
+      "number": "52",
+      "name": "PBS",
+      "type": "dtv",
+      "channel": "2.1"
+    },
+    {
+      "number": "4",
+      "name": "CBS",
+      "type": "dtv",
+      "channel": "4.1"
+    },
+    {
+      "number": "5",
+      "name": "ABC",
+      "type": "dtv",
+      "channel": "5.1"
+    },
+    {
+      "number": "7",
+      "name": "NBC",
+      "type": "dtv",
+      "channel": "7.1"
+    },
+    {
+      "number": "25",
+      "name": "FOX",
+      "type": "dtv",
+      "channel": "25.1"
+    },
+    {
+      "number": "99",
+      "name": "PBS App",
+      "type": "app",
+      "appId": "23353"
+    }
+  ]
+}
