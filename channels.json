@@ -1,41 +1,85 @@
 {
-  "_comment": "Example channel map. Visit http://<server-ip>:8080/api/discover-lineup while connected to your Roku TV to see its actual Live TV channels and installed app IDs.",
+  "_comment": "Streaming Live TV channels from the Roku home screen (The Roku Channel live feeds). contentId values are livefeed ids.",
   "channels": [
     {
-      "number": "52",
-      "name": "PBS",
-      "type": "dtv",
-      "channel": "2.1"
+      "number": "1",
+      "name": "ABC News",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "483af83e821059b8b3f0825ae2d43e31",
+      "mediaType": "livefeed"
+    },
+    {
+      "number": "2",
+      "name": "CBS News",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "70881c73b6275623ace6c5c3603a339c",
+      "mediaType": "livefeed"
+    },
+    {
+      "number": "3",
+      "name": "NBC News",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "b5fe4277ff365ccda0a7d43028d53d90",
+      "mediaType": "livefeed"
     },
     {
       "number": "4",
-      "name": "CBS",
-      "type": "dtv",
-      "channel": "4.1"
+      "name": "FOX News",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "f9c0d48b540a55dcb98b04d2cc8abf25",
+      "mediaType": "livefeed"
     },
     {
       "number": "5",
-      "name": "ABC",
-      "type": "dtv",
-      "channel": "5.1"
+      "name": "CNN Headlines",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "42523afdfa3a0230d7268a238df5ef65",
+      "mediaType": "livefeed"
+    },
+    {
+      "number": "6",
+      "name": "Boston 25 News",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "bf6c0073422758408e9336eaefbf77db",
+      "mediaType": "livefeed"
     },
     {
       "number": "7",
-      "name": "NBC",
-      "type": "dtv",
-      "channel": "7.1"
-    },
-    {
-      "number": "25",
-      "name": "FOX",
-      "type": "dtv",
-      "channel": "25.1"
-    },
-    {
-      "number": "99",
-      "name": "PBS App",
+      "name": "NBC 10 Boston",
       "type": "app",
-      "appId": "23353"
+      "appId": "151908",
+      "contentId": "5ff5d4ad0db2591994479ff4c7573b26",
+      "mediaType": "livefeed"
+    },
+    {
+      "number": "8",
+      "name": "CBS News Boston",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "73a2f0c10aa1523dabb9d1e470425566",
+      "mediaType": "livefeed"
+    },
+    {
+      "number": "9",
+      "name": "FOX Weather",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "0838d5ccb1d5564d98fb804ab314c85e",
+      "mediaType": "livefeed"
+    },
+    {
+      "number": "10",
+      "name": "PBS",
+      "type": "app",
+      "appId": "151908",
+      "contentId": "34335ef32c02519d897664a78767cc59",
+      "mediaType": "livefeed"
     }
   ]
 }

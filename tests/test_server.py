@@ -68,8 +68,8 @@ class TestRokuSimpleRemote(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body.decode("utf-8"))
         numbers = [c["number"] for c in data["channels"]]
-        self.assertIn("52", numbers)
-        self.assertIn("99", numbers)
+        self.assertIn("1", numbers)
+        self.assertIn("10", numbers)
 
     def test_get_status_demo(self) -> None:
         status, _, body = self._request("GET", "/api/status")
@@ -81,22 +81,23 @@ class TestRokuSimpleRemote(unittest.TestCase):
         self.assertIsInstance(data["volume"], int)
 
     def test_tune_dtv_mapped_channel(self) -> None:
-        status, _, body = self._request("POST", "/api/tune/52")
+        status, _, body = self._request("POST", "/api/tune/1")
         self.assertEqual(status, 200)
         data = json.loads(body.decode("utf-8"))
         self.assertTrue(data["ok"])
         self.assertTrue(data["matched"])
-        self.assertEqual(data["entry"]["name"], "PBS")
-        self.assertEqual(data["status"]["channelNumber"], "2.1")
+        self.assertEqual(data["entry"]["name"], "ABC News")
+        self.assertEqual(data["entry"]["type"], "app")
+        self.assertEqual(data["result"]["action"], "launch_app")
 
     def test_tune_app_mapped_channel(self) -> None:
-        status, _, body = self._request("POST", "/api/tune/99")
+        status, _, body = self._request("POST", "/api/tune/10")
         self.assertEqual(status, 200)
         data = json.loads(body.decode("utf-8"))
         self.assertTrue(data["ok"])
         self.assertTrue(data["matched"])
         self.assertEqual(data["entry"]["type"], "app")
-        self.assertEqual(data["status"]["appName"], "PBS")
+        self.assertEqual(data["entry"]["name"], "PBS")
 
     def test_tune_fallback_unmapped_channel(self) -> None:
         status, _, body = self._request("POST", "/api/tune/12.1")
@@ -130,6 +131,56 @@ class TestRokuSimpleRemote(unittest.TestCase):
         self.assertTrue(data["demo"])
         self.assertGreater(len(data["tvChannels"]), 0)
         self.assertGreater(len(data["apps"]), 0)
+
+    def test_index_live_page_picks_program_on_now(self) -> None:
+        page = {
+            "collections": [
+                {
+                    "view": [
+                        {
+                            "features": {
+                                "linearSchedule": [
+                                    {
+                                        "start": 1000,
+                                        "end": 2000,
+                                        "content": {"title": "Earlier Show"},
+                                    },
+                                    {
+                                        "start": 2000,
+                                        "end": 3000,
+                                        "content": {"title": "City News at Noon"},
+                                    },
+                                ]
+                            },
+                            "content": {"meta": {"id": "abc"}, "title": "ABC News"},
+                        }
+                    ]
+                }
+            ]
+        }
+        indexed = server.index_live_page(page, now=2500)
+        self.assertEqual(indexed["abc"]["title"], "City News at Noon")
+        self.assertIn("until", indexed["abc"]["line"])
+
+    def test_programs_endpoint(self) -> None:
+        with patch.object(
+            server,
+            "fetch_live_program_index",
+            return_value={
+                "483af83e821059b8b3f0825ae2d43e31": {
+                    "contentId": "483af83e821059b8b3f0825ae2d43e31",
+                    "title": "ABC News Live First",
+                    "until": "2:30 pm",
+                    "line": "ABC News Live First  ·  until 2:30 pm",
+                }
+            },
+        ):
+            status, _, body = self._request("GET", "/api/programs")
+        self.assertEqual(status, 200)
+        data = json.loads(body.decode("utf-8"))
+        self.assertTrue(data["ok"])
+        match = [item for item in data["programs"] if item["number"] == "1"]
+        self.assertEqual(match[0]["title"], "ABC News Live First")
 
     def test_roku_client_ecp_urls(self) -> None:
         client = server.RokuClient("192.168.1.50")

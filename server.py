@@ -4,15 +4,18 @@
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -83,6 +86,13 @@ def load_channels(path: Path) -> list[dict[str, Any]]:
     return [item for item in items if isinstance(item, dict) and "number" in item]
 
 
+ROKU_WEB = "https://app.roku.com"
+LIVE_PAGE_FALLBACK = "w.xWvaD8v8B1HPbvLeY9pWCq4VZGGwoktG5NA1w1WgCVYNBL8D2M"
+PROGRAM_CACHE_SECONDS = 90
+_program_cache_lock = threading.Lock()
+_program_cache: dict[str, Any] = {"at": 0.0, "by_id": {}}
+
+
 def find_channel(channels: list[dict[str, Any]], number: str) -> dict[str, Any] | None:
     """Find a channel entry by its fixed custom number."""
     target = str(number).strip()
@@ -90,6 +100,147 @@ def find_channel(channels: list[dict[str, Any]], number: str) -> dict[str, Any] 
         if str(entry.get("number", "")).strip() == target:
             return entry
     return None
+
+
+def _format_until(end: float) -> str:
+    stamp = datetime.fromtimestamp(end)
+    hour = stamp.strftime("%I").lstrip("0") or "12"
+    return f"{hour}:{stamp.strftime('%M %p').lower()}"
+
+
+def program_from_live_item(item: dict[str, Any], now: float) -> dict[str, str] | None:
+    """Pick the program airing now on one Live TV listing."""
+    content = item.get("content") if isinstance(item.get("content"), dict) else {}
+    meta = content.get("meta") if isinstance(content.get("meta"), dict) else {}
+    content_id = str(meta.get("id") or "").strip()
+    if not content_id:
+        return None
+
+    features = item.get("features") if isinstance(item.get("features"), dict) else {}
+    schedule = features.get("linearSchedule") if isinstance(features.get("linearSchedule"), list) else []
+    chosen: dict[str, Any] | None = None
+    for entry in schedule:
+        if not isinstance(entry, dict):
+            continue
+        start = entry.get("start")
+        end = entry.get("end")
+        if isinstance(start, (int, float)) and isinstance(end, (int, float)) and start <= now < end:
+            chosen = entry
+            break
+    if chosen is None:
+        for entry in schedule:
+            if isinstance(entry, dict):
+                chosen = entry
+                break
+    if chosen is None:
+        return None
+
+    program_content = chosen.get("content") if isinstance(chosen.get("content"), dict) else {}
+    title = str(program_content.get("title") or "").strip()
+    if not title:
+        return None
+    end = chosen.get("end")
+    until = _format_until(float(end)) if isinstance(end, (int, float)) else ""
+    line = f"{title}  ·  until {until}" if until else title
+    return {"contentId": content_id, "title": title, "until": until, "line": line}
+
+
+def index_live_page(page: dict[str, Any], now: float) -> dict[str, dict[str, str]]:
+    """Map a Roku livefeed id to the program on now."""
+    found: dict[str, dict[str, str]] = {}
+    collections = page.get("collections") if isinstance(page.get("collections"), list) else []
+    for collection in collections:
+        if not isinstance(collection, dict):
+            continue
+        view = collection.get("view") if isinstance(collection.get("view"), list) else []
+        for item in view:
+            if not isinstance(item, dict):
+                continue
+            program = program_from_live_item(item, now)
+            if program is None:
+                continue
+            found.setdefault(program["contentId"], program)
+    return found
+
+
+def _live_page_id(menu: dict[str, Any]) -> str:
+    def walk(node: Any) -> str | None:
+        if isinstance(node, dict):
+            meta = node.get("meta") if isinstance(node.get("meta"), dict) else {}
+            if node.get("title") == "Live TV" and meta.get("type") == "page" and meta.get("id"):
+                return str(meta["id"])
+            for child in node.get("view") or []:
+                found = walk(child)
+                if found:
+                    return found
+        elif isinstance(node, list):
+            for child in node:
+                found = walk(child)
+                if found:
+                    return found
+        return None
+
+    return walk(menu) or LIVE_PAGE_FALLBACK
+
+
+def _roku_web_json(opener: urllib.request.OpenerDirector, url: str, timeout: float) -> dict[str, Any]:
+    request = urllib.request.Request(url, headers={"User-Agent": "roku-simple-remote"})
+    with opener.open(request, timeout=timeout) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise RokuECPError("Roku live guide returned an unexpected response")
+    return payload
+
+
+def fetch_live_program_index(now: float | None = None) -> dict[str, dict[str, str]]:
+    """Download the home-screen Live TV page and index the current program on each channel."""
+    moment = time.time() if now is None else now
+    with _program_cache_lock:
+        cached_at = float(_program_cache["at"])
+        cached = _program_cache["by_id"]
+        if cached and moment - cached_at < PROGRAM_CACHE_SECONDS:
+            return cached
+
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    try:
+        _roku_web_json(opener, f"{ROKU_WEB}/api/v2/init", 15)
+        menu = _roku_web_json(opener, f"{ROKU_WEB}/api/v1/navigation/menu", 15)
+        page_id = urllib.parse.quote(_live_page_id(menu), safe=".")
+        page = _roku_web_json(
+            opener,
+            f"{ROKU_WEB}/api/v2/homescreen/pages/{page_id}/rendered?limit=40",
+            30,
+        )
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise RokuECPError(f"Could not read the Roku live guide: {exc}") from exc
+
+    indexed = index_live_page(page, moment)
+    with _program_cache_lock:
+        _program_cache["at"] = moment
+        _program_cache["by_id"] = indexed
+    return indexed
+
+
+def programs_for_channels(channels: list[dict[str, Any]], now: float | None = None) -> list[dict[str, str]]:
+    """Current program line for each configured streaming channel."""
+    by_id = fetch_live_program_index(now)
+    programs: list[dict[str, str]] = []
+    for entry in channels:
+        content_id = str(entry.get("contentId") or "").strip()
+        program = by_id.get(content_id)
+        if program is None:
+            continue
+        programs.append(
+            {
+                "number": str(entry.get("number", "")).strip(),
+                "name": str(entry.get("name") or ""),
+                "title": program["title"],
+                "until": program["until"],
+                "line": program["line"],
+            }
+        )
+    return programs
 
 
 class RokuECPError(RuntimeError):
@@ -424,6 +575,15 @@ class RemoteRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/discover-lineup":
             self._send_json(self.server.client.discover_lineup())
+            return
+
+        if path == "/api/programs":
+            try:
+                programs = programs_for_channels(load_channels(self.server.channels_path))
+            except RokuECPError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+                return
+            self._send_json({"ok": True, "programs": programs})
             return
 
         self._send_json({"ok": False, "error": "Not found"}, HTTPStatus.NOT_FOUND)
